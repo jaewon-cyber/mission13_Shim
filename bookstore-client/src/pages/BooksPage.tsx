@@ -147,7 +147,10 @@ export default function BooksPage() {
     <div className="container py-4">
       <div className="d-flex align-items-center gap-3 mb-3">
         <h1 className="mb-0">Online Bookstore</h1>
-        <div className="ms-auto">
+        <div className="ms-auto d-flex gap-2">
+          <Link className="btn btn-outline-secondary" to="/adminbooks">
+            Admin
+          </Link>
           <Link className="btn btn-outline-primary" to="/cart">
             Cart ({cart.totalQuantity})
           </Link>

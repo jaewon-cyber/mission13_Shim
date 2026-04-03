@@ -1,17 +1,27 @@
 using BookstoreApi.Data;
+using BookstoreApi.Models;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ── Services ──────────────────────────────────────────────
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<BookstoreContext>(options =>
     options.UseSqlite("Data Source=Data/Bookstore.sqlite"));
+
+// CORS: allow localhost for dev and Azure Static Web Apps for production
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowClient", policy =>
-        policy.SetIsOriginAllowed(origin =>
-            Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
-            uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        policy.WithOrigins(
+                "http://localhost:5173",
+                "http://localhost:3000",
+                builder.Configuration["FrontendUrl"] ?? ""
+            )
+            .SetIsOriginAllowed(origin =>
+                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                 || uri.Host.EndsWith(".azurestaticapps.net", StringComparison.OrdinalIgnoreCase)))
             .AllowAnyHeader()
             .AllowAnyMethod());
 });
@@ -25,6 +35,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("AllowClient");
 
+// ── READ: paginated book listing with optional sort & category filter ──
 app.MapGet("/api/books", async (
     BookstoreContext db,
     int page = 1,
@@ -65,6 +76,7 @@ app.MapGet("/api/books", async (
     });
 });
 
+// ── READ: distinct category list for the sidebar filter ──
 app.MapGet("/api/categories", async (BookstoreContext db) =>
 {
     var categories = await db.Books.AsNoTracking()
@@ -75,6 +87,51 @@ app.MapGet("/api/categories", async (BookstoreContext db) =>
         .ToListAsync();
 
     return Results.Ok(categories);
+});
+
+// ── READ: single book by primary key (used by admin edit form) ──
+app.MapGet("/api/books/{id:int}", async (BookstoreContext db, int id) =>
+{
+    var book = await db.Books.FindAsync(id);
+    return book is null ? Results.NotFound() : Results.Ok(book);
+});
+
+// ── CREATE: add a new book to the database ──
+app.MapPost("/api/books", async (BookstoreContext db, Book book) =>
+{
+    db.Books.Add(book);
+    await db.SaveChangesAsync();
+    return Results.Created($"/api/books/{book.BookID}", book);
+});
+
+// ── UPDATE: modify an existing book by ID ──
+app.MapPut("/api/books/{id:int}", async (BookstoreContext db, int id, Book updated) =>
+{
+    var book = await db.Books.FindAsync(id);
+    if (book is null) return Results.NotFound();
+
+    book.Title = updated.Title;
+    book.Author = updated.Author;
+    book.Publisher = updated.Publisher;
+    book.ISBN = updated.ISBN;
+    book.Classification = updated.Classification;
+    book.Category = updated.Category;
+    book.PageCount = updated.PageCount;
+    book.Price = updated.Price;
+
+    await db.SaveChangesAsync();
+    return Results.Ok(book);
+});
+
+// ── DELETE: remove a book by ID ──
+app.MapDelete("/api/books/{id:int}", async (BookstoreContext db, int id) =>
+{
+    var book = await db.Books.FindAsync(id);
+    if (book is null) return Results.NotFound();
+
+    db.Books.Remove(book);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
 });
 
 app.Run();
